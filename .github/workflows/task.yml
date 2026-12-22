@@ -1,0 +1,70 @@
+name: KMU Portal Monitor
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: kmu-portal-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check-portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 250
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4
+
+      - name: Run monitor
+        env:
+          KEN: ${{ secrets.KEN }}
+          KMU_STUDENT_ID: ${{ secrets.KMU_STUDENT_ID }}
+          KMU_PASSWORD: ${{ secrets.KMU_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python -c "
+          import time, subprocess
+
+          interval = 60                # 1 minute
+          start_time = time.time()
+          max_duration = 4 * 60 * 60   # 4 hours
+
+          while True:
+              subprocess.run(['python', 'main.py'], check=False)
+              if (time.time() - start_time) + interval > max_duration:
+                  print('Reached 4-hour window. Ending job.')
+                  break
+              print('Sleeping for 1 minute...')
+              time.sleep(interval)
+          "
+
+      - name: Sync any remaining local changes
+        run: |
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add hashes/
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update portal hashes" && git pull --rebase origin main && git push)
+
+      - name: Trigger next run immediately
+        env:
+          KEN: ${{ secrets.KEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          curl -s -X POST \
+            -H "Authorization: Bearer $KEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPO/actions/workflows/task.yml/dispatches" \
+            -d '{"ref":"main"}'
