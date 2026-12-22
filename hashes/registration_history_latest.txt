@@ -1,0 +1,44 @@
+Portal
+#
+Registration Date
+Academic Year
+Study Mode
+Year Of Study
+Room
+Sponsor
+Rate
+1.
+July 01, 2023
+2023
+FULLTIME
+1
+Y210
+HELSB
+100
+2.
+August 31, 2024
+2024
+FULLTIME
+2
+Y210
+HELSB
+100
+3.
+January 19, 2025
+2025
+FULLTIME
+3
+Y210
+HELSB
+100
+4.
+January 19, 2026
+2026
+FULLTIME
+4
+Y210
+HELSB
+100
+Column Filter
+Close
+Apply
