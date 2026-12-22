@@ -1,56 +1,12 @@
 Portal
-Year 2025 Results
-Student ID
-: 20232077
-Fullname
-: KULUSHA NG'AMBI
-Balance
-: 0.00ZMK
-Date
-: December 22, 2026
-Code
-Course
-Grade
-comment
-MA210
-ENGINEERING MATHEMATICS
-C+
-DEFINITE PASS
-TM310
-INFORMATION AND COMMUNICATIONS TECHNOLOGY TEACHING METHODS
-B
-CREDIT
-PE330
-Educational Research Methods
-B
-CREDIT
-ICT361
-INTRODUCTION TO WEB PROGRAMMING
-A
-LOWER DISTINCTION
-ICT350
-OBJECT ORIENTED PROGRAMMING (JAVA)
-C
-BARE PASS
-ICT320
-DATA COMMUNICATIONS AND NETWORKING
-B
-CREDIT
-You have Passed
-: 100.0% of Your Courses
-Number of Registered Courses
-: 6
-Number of Examined Courses
-: 6
-Number of Passed Courses
-: 6
-Number of Failed Courses
-: 0
-Final Comment:
-:
-CLEAR_PASS
-Carried Courses
-Download 2025 Results
+SECURITY WARNING:
+Restricted action detected. Copying, inspecting, and tampering with this page are disabled.
+Academic Results
+Access Restricted or No Results
+Your current balance is
+1,500.00 ZMK
+.
+Please make sure you have paid in full to view your 2026 results.
 Column Filter
 Close
 Apply
