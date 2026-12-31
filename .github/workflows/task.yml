@@ -3,10 +3,6 @@ name: KMU Portal Monitor
 on:
   workflow_dispatch:
 
-concurrency:
-  group: kmu-portal-monitor
-  cancel-in-progress: false
-
 permissions:
   contents: write
 
@@ -24,7 +20,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests beautifulsoup4
+        run: pip install requests beautifulsoup4 pypdf
 
       - name: Run monitor
         env:
@@ -37,7 +33,7 @@ jobs:
           python -c "
           import time, subprocess
 
-          interval = 60                # 1 minute
+          interval = 60
           start_time = time.time()
           max_duration = 4 * 60 * 60   # 4 hours
 
@@ -56,15 +52,3 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git add hashes/
           git diff --quiet && git diff --staged --quiet || (git commit -m "Update portal hashes" && git pull --rebase origin main && git push)
-
-      - name: Trigger next run immediately
-        env:
-          KEN: ${{ secrets.KEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          curl -s -X POST \
-            -H "Authorization: Bearer $KEN" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/$REPO/actions/workflows/task.yml/dispatches" \
-            -d '{"ref":"main"}'
