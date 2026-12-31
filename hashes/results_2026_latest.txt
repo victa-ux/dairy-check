@@ -1,0 +1,15 @@
+Login
+Kmu - Student Portal
+KMU Student Portal.
+Student Number
+Student ID looks good!
+Invalid Student ID!
+Password
+Password looks good
+Invalid Password
+Submit
+Reset Password
+Apanel Version 2.4.14
+Column Filter
+Close
+Apply
