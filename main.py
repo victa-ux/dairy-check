@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 BASE_URL = "https://apanel.kmu.ac.zm"
 LOGIN_PAGE = f"{BASE_URL}/login"
 AUTH_URL = f"{BASE_URL}/login/auth"
+PRINT_URL = f"{BASE_URL}/portal/printresults/2026"
 
 STUDENT_ID = os.environ.get("KMU_STUDENT_ID", "").strip()
 PASSWORD = os.environ.get("KMU_PASSWORD", "").strip()
@@ -28,16 +29,12 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-ENDPOINTS = {
-    "results": ("/portal/x_results", "/portal/results"),
-    "transcript": ("/portal/x_transcript", "/portal/transcript"),
-    "registration_history": ("/portal/x_registration_history", "/portal/registration_history"),
-    "courseregistration": ("/portal/x_courseregistration", "/portal/courseregistration"),
-}
-
 HASH_DIR = "hashes"
 COOKIE_FILE = f"{HASH_DIR}/session_cookies.json"
 HEARTBEAT_FILE = f"{HASH_DIR}/last_heartbeat.txt"
+PDF_FILE = f"{HASH_DIR}/results_2026.pdf"
+TEXT_FILE = f"{HASH_DIR}/results_2026_latest.txt"
+HASH_FILE = f"{HASH_DIR}/results_2026.txt"
 TIMEOUT = 20
 HEARTBEAT_INTERVAL = 30 * 60  # 30 minutes
 
@@ -183,11 +180,59 @@ def login(session: requests.Session, cookie_sha: str = "") -> bool:
     return True
 
 
-def normalize_text(html: str) -> str:
-    soup = BeautifulSoup(html, "html.parser")
-    raw_text = soup.get_text(separator="\n", strip=True)
-    lines = [re.sub(r"\s+", " ", line).strip() for line in raw_text.splitlines()]
-    return "\n".join(line for line in lines if line)
+def extract_pdf_text(pdf_bytes: bytes) -> str:
+    """Extract text from PDF bytes using pypdf if available."""
+    try:
+        from pypdf import PdfReader
+        import io
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        parts = []
+        for page in reader.pages:
+            parts.append(page.extract_text() or "")
+        return "\n".join(parts)
+    except Exception as e:
+        print(f"PDF text extraction failed: {type(e).__name__}")
+        return ""
+
+
+def fetch_print_results(session: requests.Session) -> tuple[bool, bytes, str]:
+    """
+    Fetch /portal/printresults/2026.
+    Returns (is_pdf, pdf_bytes, html_or_text).
+    """
+    print_url = PRINT_URL
+    try:
+        r = session.get(print_url, timeout=TIMEOUT, allow_redirects=True)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        print(f"Print results request failed: {type(e).__name__}")
+        return False, b"", ""
+
+    content_type = (r.headers.get("Content-Type") or "").lower()
+    print(f"printresults status={r.status_code} content-type={content_type}")
+
+    if "application/pdf" in content_type or r.content[:4] == b"%PDF":
+        return True, r.content, ""
+
+    html = r.text
+    # Look for an embedded PDF URL in the PDF.js viewer HTML
+    # e.g. file: "..." or src="/portal/printresults/2026?pdf=1"
+    m = re.search(r'file["\']?\s*:\s*["\']([^"\']+)["\']', html)
+    if m:
+        pdf_url = m.group(1)
+        if not pdf_url.startswith("http"):
+            pdf_url = BASE_URL + (pdf_url if pdf_url.startswith("/") else "/" + pdf_url)
+        print(f"Found embedded PDF URL: {pdf_url}")
+        try:
+            r2 = session.get(pdf_url, timeout=TIMEOUT)
+            r2.raise_for_status()
+            if r2.content[:4] == b"%PDF":
+                return True, r2.content, ""
+            return False, b"", r2.text
+        except requests.RequestException as e:
+            print(f"Embedded PDF fetch failed: {type(e).__name__}")
+
+    return False, b"", html
 
 
 def main() -> None:
@@ -210,62 +255,66 @@ def main() -> None:
         else:
             print("Loaded saved session cookies.")
 
-        for name, (xhr_path, page_path) in ENDPOINTS.items():
-            xhr_headers = {
-                "X-Requested-With": "XMLHttpRequest",
-                "Referer": f"{BASE_URL}{page_path}",
-                "Accept": "text/html, */*; q=0.01",
-            }
+        is_pdf, pdf_bytes, html = fetch_print_results(s)
 
-            try:
-                r2 = s.get(f"{BASE_URL}{xhr_path}", headers=xhr_headers, timeout=TIMEOUT)
-                r2.raise_for_status()
+        if is_pdf:
+            print(f"Got raw PDF ({len(pdf_bytes)} bytes).")
+            with open(PDF_FILE, "wb") as f:
+                f.write(pdf_bytes)
 
-                if is_logged_out(r2):
-                    print("Saved session expired. Re-authenticating...")
-                    s.cookies.clear()
-                    if not login(s, cookie_sha):
-                        return
-                    r2 = s.get(f"{BASE_URL}{xhr_path}", headers=xhr_headers, timeout=TIMEOUT)
-                    r2.raise_for_status()
-                    if is_logged_out(r2):
-                        print(f"[{name}] Still unauthorized after re-login; aborting.")
-                        return
+            text = extract_pdf_text(pdf_bytes)
+            if not text.strip():
+                print("PDF text empty; using HTML fallback or raw bytes hash.")
+                text = f"PDF_BYTES_{len(pdf_bytes)}"
 
-            except requests.RequestException as e:
-                print(f"[{name}] Request failed: {type(e).__name__}")
-                continue
+            # Save text snapshot
+            _, text_sha = read_repo_file(TEXT_FILE)
+            write_repo_file(TEXT_FILE, text, "Update 2026 results text", text_sha)
 
-            content = normalize_text(r2.text)
-            if not content:
-                print(f"[{name}] Empty response; skipping.")
-                continue
-
-            snapshot_file = f"{HASH_DIR}/{name}_latest.txt"
-            _, snapshot_sha = read_repo_file(snapshot_file)
-            write_repo_file(
-                snapshot_file,
-                content,
-                f"Update latest snapshot for {name}",
-                snapshot_sha,
-            )
-
-            current_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-            hash_file = f"{HASH_DIR}/{name}.txt"
-            last_hash_raw, hash_sha = read_repo_file(hash_file)
+            current_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            last_hash_raw, hash_sha = read_repo_file(HASH_FILE)
             last_hash = last_hash_raw.strip()
 
             if not last_hash:
-                write_repo_file(hash_file, current_hash, f"Save baseline hash for {name}", hash_sha)
-                print(f"[{name}] Baseline saved ({current_hash[:12]}...).")
+                write_repo_file(HASH_FILE, current_hash, "Save baseline hash for results 2026", hash_sha)
+                print(f"[results_2026] Baseline saved ({current_hash[:12]}...).")
             elif current_hash != last_hash:
                 any_change_detected = True
-                print(f"[{name}] Change detected! Sending Telegram alert...")
-                msg = f"KMU Apanel ({name}) updated!\n\n{content[:3800]}"
+                print("[results_2026] Change detected! Sending Telegram alert...")
+                msg = f"KMU Results 2026 updated!\n\n{text[:3800]}"
                 send_telegram(msg)
-                write_repo_file(hash_file, current_hash, f"Update hash for {name}", hash_sha)
+                write_repo_file(HASH_FILE, current_hash, "Update hash for results 2026", hash_sha)
             else:
-                print(f"[{name}] No change.")
+                print("[results_2026] No change.")
+
+        else:
+            soup = BeautifulSoup(html, "html.parser")
+            content = soup.get_text(separator="\n", strip=True)
+
+            if not content:
+                print("[results_2026] Empty response; skipping.")
+            else:
+                print("[results_2026] Got HTML (not PDF). First 1000 chars:")
+                print(content[:1000])
+
+                _, text_sha = read_repo_file(TEXT_FILE)
+                write_repo_file(TEXT_FILE, content, "Update 2026 results text", text_sha)
+
+                current_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                last_hash_raw, hash_sha = read_repo_file(HASH_FILE)
+                last_hash = last_hash_raw.strip()
+
+                if not last_hash:
+                    write_repo_file(HASH_FILE, current_hash, "Save baseline hash for results 2026", hash_sha)
+                    print(f"[results_2026] Baseline saved ({current_hash[:12]}...).")
+                elif current_hash != last_hash:
+                    any_change_detected = True
+                    print("[results_2026] Change detected! Sending Telegram alert...")
+                    msg = f"KMU Results 2026 updated!\n\n{content[:3800]}"
+                    send_telegram(msg)
+                    write_repo_file(HASH_FILE, current_hash, "Update hash for results 2026", hash_sha)
+                else:
+                    print("[results_2026] No change.")
 
         _, latest_cookie_sha = read_repo_file(COOKIE_FILE)
         save_cookies(s, latest_cookie_sha)
